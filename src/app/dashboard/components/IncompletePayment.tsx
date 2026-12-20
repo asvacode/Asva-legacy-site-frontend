@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import usePaystackCheckout from "@/hooks/usePaystackCheckout";
 
 export default function IncompletePayment({ email }: { email: string }) {
-  const { start, isLoading, error } = usePaystackCheckout();
+  const { start, isLoading, outcome } = usePaystackCheckout();
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-zinc-950 px-4 py-10 sm:px-6">
@@ -16,7 +16,9 @@ export default function IncompletePayment({ email }: { email: string }) {
               <CreditCard size={21} aria-hidden="true" />
             </div>
             <div>
-              <h1 className="mt-1 text-xl font-bold text-white sm:text-2xl">Complete your payment</h1>
+              <h1 className="mt-1 text-xl font-bold text-white sm:text-2xl">
+                {outcome?.kind === "paid" ? "Payment complete" : "Complete your payment"}
+              </h1>
             </div>
           </div>
           <p className="mt-4 text-sm leading-6 text-zinc-400">
@@ -42,38 +44,57 @@ export default function IncompletePayment({ email }: { email: string }) {
             </p>
           </div>
 
-          {error && (
-            <p role="alert" className="mt-4 flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2.5 text-sm text-red-700">
-              <AlertCircle className="mt-0.5 shrink-0" size={16} aria-hidden="true" />
-              <span>{error}</span>
-            </p>
+          {outcome && (
+            <div
+              role="status"
+              className={`mt-4 rounded-lg px-3 py-2.5 text-sm ${
+                outcome.kind === "paid"
+                  ? "bg-green-50 text-green-700"
+                  : "bg-amber-50 text-amber-800"
+              }`}
+            >
+              <p className="flex items-start gap-2">
+                {outcome.kind !== "paid" && (
+                  <AlertCircle className="mt-0.5 shrink-0" size={16} aria-hidden="true" />
+                )}
+                <span>{outcome.message}</span>
+              </p>
+              {outcome.kind === "message" && outcome.needsSignIn && (
+                <a className="mt-1 inline-block font-semibold underline" href="/login">
+                  Sign in
+                </a>
+              )}
+            </div>
           )}
 
-          <Button
-            onClick={() => {
-              start({
-                email,
-                amount: 2000,
-                description: "creating an account",
-                purpose: "ACCOUNT_CREATION",
-              });
-            }}
-            disabled={isLoading}
-            aria-busy={isLoading}
-            className="mt-6 h-11 w-full rounded-xl bg-green-500 text-white hover:bg-green-700"
-          >
-            {isLoading ? (
-              <>
-                <Loader2 className="animate-spin" size={16} aria-hidden="true" />
-                Preparing secure checkout...
-              </>
-            ) : (
-              <>
-                Continue to payment
-                <ArrowRight size={16} aria-hidden="true" />
-              </>
-            )}
-          </Button>
+          {outcome?.kind !== "paid" && (
+            <Button
+              onClick={() => {
+                start({
+                  email,
+                  amount: 2000,
+                  currency: "NGN",
+                  description: "creating an account",
+                  purpose: "MEMBERSHIP",
+                });
+              }}
+              disabled={isLoading}
+              aria-busy={isLoading}
+              className="mt-6 h-11 w-full rounded-xl bg-green-500 text-white hover:bg-green-700"
+            >
+              {isLoading ? (
+                <>
+                  <Loader2 className="animate-spin" size={16} aria-hidden="true" />
+                  Preparing secure checkout...
+                </>
+              ) : (
+                <>
+                  {outcome?.kind === "pending" ? "Pay again" : "Proceed to payment"}
+                  <ArrowRight size={16} aria-hidden="true" />
+                </>
+              )}
+            </Button>
+          )}
 
           <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-zinc-500">
             <ShieldCheck size={14} className="text-green-700" aria-hidden="true" />
