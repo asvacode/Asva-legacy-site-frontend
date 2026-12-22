@@ -11,7 +11,7 @@ import { Step, FormData } from "./components/types";
 
 export const dynamic = "force-dynamic";
 
-export default function JoinPage() {
+export default function WelcomePage() {
   const router = useRouter();
 
   const [step, setStep] = useState<Step>(1);
