@@ -57,7 +57,7 @@ export default function SignInStep({
 
   setLoading(true);
   try {
-    const res = await fetch(`${API_URL}/api/auth/register`, {
+    const res = await fetch(`${API_URL}/api/auth/activate-existing-member`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -130,7 +130,7 @@ export default function SignInStep({
           className="h-11 bg-green-500 hover:bg-green-600 rounded-xl text-white"
         >
           {loading && <Loader2 className="animate-spin mr-2" size={16} />}
-          Continue to Welcome
+          Activate Your Account
         </Button>
       </div>
 
