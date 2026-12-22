@@ -1,24 +1,20 @@
 "use client";
 
 import Paystack from "@paystack/inline-js";
-import { PaymentObject } from "@/types/payment.types";
 import { useRef, useState } from "react";
-import { initializePayment } from "@/lib/payments/initializePayment";
-
-type NewTransactionOptions = Parameters<Paystack["newTransaction"]>[0];
-type OnSuccessCallback = NonNullable<NewTransactionOptions["onSuccess"]>;
-type OnErrorCallback = NonNullable<NewTransactionOptions["onError"]>;
-type OnLoadCallback = NonNullable<NewTransactionOptions["onLoad"]>;
-type OnCancelCallback = NonNullable<NewTransactionOptions["onCancel"]>;
+import { PaymentObject } from "@/types/payment.types";
+import {
+  CheckoutOutcome,
+  proceedToPayment,
+  refreshOrderStatus,
+} from "@/lib/payments/checkout";
+import { verifyPayment } from "@/lib/payments/verifyPayment";
 
 export default function usePaystackCheckout(callbacks?: {
-  onSuccess?: OnSuccessCallback;
-  onError?: OnErrorCallback;
-  onLoad?: OnLoadCallback;
-  onCancel?: OnCancelCallback;
+  onSettled?: (outcome: CheckoutOutcome) => void;
 }) {
   const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<CheckoutOutcome | null>(null);
   const processingPayment = useRef(false);
 
   function cleanup() {
@@ -31,45 +27,90 @@ export default function usePaystackCheckout(callbacks?: {
       return;
     }
 
+    processingPayment.current = true;
+    setIsLoading(true);
+    setOutcome(null);
+
     try {
-      processingPayment.current = true;
-
-      setIsLoading(true);
-      setError(null);
-
-      const { accessCode, transactionReference } =
-        await initializePayment(paymentDetail);
-      console.log(accessCode, transactionReference);
+      const result = await proceedToPayment(paymentDetail);
+      if (result.kind !== "popup") {
+        setOutcome(result);
+        cleanup();
+        if (["paid", "in_progress"].includes(result.kind)) {
+          callbacks?.onSettled?.(result);
+        }
+        return;
+      }
 
       const popup = new Paystack();
-      popup.resumeTransaction(accessCode, {
-        onSuccess: (transaction) => {
-          cleanup();
-          callbacks?.onSuccess && callbacks?.onSuccess(transaction);
+      popup.resumeTransaction(result.accessCode, {
+        onSuccess: () => {
+          void (async () => {
+            setIsLoading(true);
+            await verifyPayment(result.paymentReference);
+            const refreshed = await refreshOrderStatus(result.orderId);
+            setOutcome(refreshed);
+            cleanup();
+            callbacks?.onSettled?.(refreshed);
+          })();
         },
         onCancel: () => {
-          cleanup();
-          console.log("Payment Cancelled...");
-          callbacks?.onCancel && callbacks.onCancel();
+          void (async () => {
+            setIsLoading(true);
+            try {
+              await verifyPayment(result.paymentReference);
+            } catch {
+              // Ignore verification errors on close; order refresh will still report current state.
+            }
+
+            const refreshed = await refreshOrderStatus(result.orderId);
+            cleanup();
+
+            if (refreshed.kind === "paid" || refreshed.kind === "in_progress") {
+              setOutcome(refreshed);
+              callbacks?.onSettled?.(refreshed);
+              return;
+            }
+
+            if (
+              refreshed.kind === "pending" ||
+              refreshed.kind === "order_status"
+            ) {
+              setOutcome(refreshed);
+              return;
+            }
+
+            if (refreshed.kind === "message" && refreshed.needsSignIn) {
+              setOutcome(refreshed);
+              return;
+            }
+
+            setOutcome({
+              kind: "message",
+              message:
+                "The payment window was closed before completion. If your card was declined, you can try again with another payment method.",
+            });
+          })();
         },
-        onError: (txError) => {
+        onError: (paymentError) => {
+          setOutcome({
+            kind: "message",
+            message: paymentError.message,
+          });
           cleanup();
-          setError(txError.message);
-          callbacks?.onError && callbacks.onError(txError);
         },
       });
-    } catch (e) {
-      console.log(e);
-      processingPayment.current = false;
-      setIsLoading(false);
-      setError(`${(e instanceof Error) ? e.message : "Error when processing payment. Try again"}`);
-      callbacks?.onError &&
-        callbacks.onError({
-          type: "setup",
-          message: `${e instanceof Error ? e.message : "Error when initializing payment"}`,
-        });
+    } catch (error) {
+      setOutcome({
+        kind: "message",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Error when processing payment. Try again later.",
+      });
+      cleanup();
     }
   }
 
-  return { start, isLoading, error };
+  return { start, isLoading, outcome };
 }
